@@ -1,0 +1,98 @@
+namespace metromark_validator
+
+const HEAD: str = "페이지,좌표,원문,유형,공칭값,공차,계측기,신뢰도,검토상태\n"
+
+fn parse_csv_str(text: str) -> Parsed {
+    parse_results_csv(text, "test.csv")
+}
+
+fn with_bom(text: str) -> str fails { std.Malformed } {
+    let raw: Vec<u8> = b"\xef\xbb\xbf"
+    raw.push_str(text)
+    std.text.from_utf8(raw)?
+}
+
+test "csv: 정상 CSV(4행)를 읽어 공차 표기를 해석한다" {
+    let body: str = HEAD
+    body.push("1,\"10,20;110,20;110,50;10,50\",50±0.03,Length,50,±0.03,M.M,0.8900,Auto\n")
+    body.push("1,\"20,20;90,20;90,50;20,50\",30 +0.05/0,Length,30,+0.05/0,M.M,0.9300,Auto\n")
+    body.push("2,\"40,90;150,90;150,120;40,120\",60.0,Length,60,±0.2 (일반공차),V.C,0.9200,Auto\n")
+    body.push("2,,,GdtFrame,,,,,NeedsReview\n")
+    let p = parse_csv_str(with_bom(body)?)
+    assert p.issues.len() == 0 && p.items.len() == 4 && p.pages == 2
+    let d0 = p.items[0]
+    assert d0.page == 1 && d0.line == 2 && d0.kind == "Length"
+    assert opt_is(d0.nominal, 50.0) && opt_is(d0.tol_lower, -0.03) && opt_is(d0.tol_upper, 0.03)
+    assert !d0.tol_general && d0.tolerance_text == "±0.03"
+    assert opt_is(d0.det_confidence, 0.89) && opt_is(d0.rec_confidence, 0.89)
+    assert d0.polygon_points == 4 && !d0.source_json
+    let d1 = p.items[1]
+    assert opt_is(d1.tol_lower, 0.0) && opt_is(d1.tol_upper, 0.05)
+    let d2 = p.items[2]
+    assert d2.tol_general && opt_is(d2.tol_lower, -0.2) && opt_is(d2.tol_upper, 0.2)
+    let d3 = p.items[3]
+    assert d3.kind == "GdtFrame" && d3.nominal is .None && d3.tol_lower is .None
+    assert d3.polygon_points == 0 && d3.status == "NeedsReview"
+    // 규칙 검증까지 통과해야 정상 샘플이다
+    assert validate(p.items).len() == 0
+}
+
+test "csv: 머리글 불일치·빈 파일·머리글만" {
+    let p1 = parse_csv_str(HEAD.replace("검토상태", "상태"))
+    assert has_code(p1.issues, "csv-header") && p1.items.len() == 0
+
+    let p2 = parse_csv_str("")
+    assert has_code(p2.issues, "csv-empty")
+
+    let p3 = parse_csv_str(HEAD)
+    assert has_code(p3.issues, "empty-file") && count_severity(p3.issues, Severity.Warn) == 1
+}
+
+test "csv: 열 개수·구문 오류" {
+    let bad: str = HEAD
+    bad.push("2,1,2,3,4\n")
+    let p = parse_csv_str(bad)
+    assert has_code(p.issues, "csv-columns") && p.items.len() == 0
+
+    let broken: str = HEAD
+    broken.push("1,\"10,20,Length,50\n")
+    let p2 = parse_csv_str(broken)
+    assert has_code(p2.issues, "csv-syntax")
+}
+
+test "csv: 숫자·페이지·신뢰도 형식 오류" {
+    let s: str = HEAD
+    s.push("x,\"10,20;20,30\",50±0.03,Length,NaN,±0.03,M.M,abc,Auto\n")
+    let p = parse_csv_str(s)
+    assert has_code(p.issues, "page-number")
+    assert has_code(p.issues, "bad-number")
+    assert count_code(p.issues, "bad-number") == 2
+    let d = p.items[0]
+    assert d.nominal is .None && d.det_confidence is .None
+}
+
+test "csv: 잘못된 공차 표기와 역전된 공차" {
+    let bad: str = HEAD
+    bad.push("1,\"10,20;20,30\",70±0.1,Length,70,±abc,M.M,0.9000,Auto\n")
+    let p = parse_csv_str(bad)
+    assert has_code(p.issues, "bad-tolerance")
+
+    let rev: str = HEAD
+    rev.push("1,\"10,20;20,30\",30 +0.01/+0.05,Length,30,+0.01/+0.05,M.M,0.9000,Auto\n")
+    let p2 = parse_csv_str(rev)
+    assert p2.issues.len() == 0
+    assert has_code(validate(p2.items), "tol-reversed")
+}
+
+test "csv: 같은 페이지의 같은 좌표는 중복 오류, 좌표 형식 오류는 경고" {
+    let s: str = HEAD
+    s.push("1,\"10,20;110,20;110,50;10,50\",50±0.03,Length,50,±0.03,M.M,0.8900,Auto\n")
+    s.push("1,\"10,20;110,20;110,50;10,50\",50±0.03,Length,50,±0.03,M.M,0.8900,Auto\n")
+    let p = parse_csv_str(s)
+    assert has_code(p.issues, "dup-coordinate")
+
+    let s2: str = HEAD
+    s2.push("1,\"a,b;c,d\",50±0.03,Length,50,±0.03,M.M,0.8900,Auto\n")
+    let p2 = parse_csv_str(s2)
+    assert has_code(p2.issues, "polygon-format") && count_severity(p2.issues, Severity.Error) == 0
+}

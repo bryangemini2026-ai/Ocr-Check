@@ -1,0 +1,93 @@
+namespace metromark_validator
+
+const MHEAD: str = "페이지,번호,측정값\n"
+
+fn measured(d: Dimension, body: str) -> Vec<Issue> {
+    let items: Vec<Dimension> = Vec.new<Dimension>()
+    items.push(d.clone())
+    let text: str = MHEAD
+    text.push(body)
+    let mp = parse_measurements(text)
+    let issues: Vec<Issue> = Vec.new<Issue>()
+    apply_measurements(items, mp.rows, mut issues)
+    issues
+}
+
+fn measured_issues(d: Dimension, body: str) -> MeasurementParse {
+    let text: str = MHEAD
+    text.push(body)
+    parse_measurements(text)
+}
+
+test "measure: 측정값 CSV 파싱" {
+    let mp = measured_issues(base_dim(), "1,1,50.01\n2,3,12.0\n")
+    assert mp.issues.len() == 0 && mp.rows.len() == 2
+    assert mp.rows[0].page == 1 && mp.rows[0].id == 1 && opt_is(.Some(mp.rows[0].value), 50.01)
+    assert mp.rows[0].line == 2 && mp.rows[1].line == 3
+}
+
+test "measure: 머리글·열·값 형식 오류" {
+    let bad_head: str = "page,id,value\n1,1,50.01\n"
+    let mp1 = parse_measurements(bad_head)
+    assert has_code(mp1.issues, "measure-header") && mp1.rows.len() == 0
+
+    let bad_rows = measured_issues(base_dim(), "1,1,50.01,extra\n1,2,NaN\n0,3,1.0\n1,4,abc\n")
+    assert count_code(bad_rows.issues, "measure-columns") == 1
+    assert count_code(bad_rows.issues, "measure-row") == 3
+    assert bad_rows.rows.len() == 0
+
+    let empty = parse_measurements("")
+    assert has_code(empty.issues, "measure-empty")
+}
+
+test "measure: 공차 범위 안·경계 근접·이탈(NG)" {
+    let ok = measured(base_dim(), "1,1,50.01\n")
+    assert ok.len() == 0
+
+    let near = measured(base_dim(), "1,1,50.029\n")
+    assert has_code(near, "measured-near-limit") && count_severity(near, Severity.Error) == 0
+
+    // 상한 경계값은 이탈이 아니라 경계 경고
+    let edge = measured(base_dim(), "1,1,50.03\n")
+    assert has_code(edge, "measured-near-limit") && count_severity(edge, Severity.Error) == 0
+
+    let ng = measured(base_dim(), "1,1,50.05\n")
+    assert has_code(ng, "measured-ng") && count_code(ng, "measured-ng") == 1
+
+    let ng_low = measured(base_dim(), "1,1,49.96\n")
+    assert has_code(ng_low, "measured-ng")
+}
+
+test "measure: 없는 항목·중복 측정" {
+    let unknown = measured(base_dim(), "9,9,50.0\n")
+    assert has_code(unknown, "unknown-item") && count_severity(unknown, Severity.Error) == 1
+
+    let dup = measured(base_dim(), "1,1,50.0\n1,1,50.01\n")
+    assert has_code(dup, "dup-measurement") && count_code(dup, "dup-measurement") == 1
+}
+
+test "measure: 공차 정보가 없으면 판정할 수 없음(WARN)" {
+    let d = base_dim()
+    d.tol_lower = .None
+    d.tol_upper = .None
+    d.tolerance_text = ""
+    let issues = measured(d, "1,1,50.0\n")
+    assert has_code(issues, "measure-no-tolerance") && count_severity(issues, Severity.Error) == 0
+
+    let d2 = base_dim()
+    d2.nominal = .None
+    d2.tol_lower = .None
+    d2.tol_upper = .None
+    assert has_code(measured(d2, "1,1,50.0\n"), "measure-no-nominal")
+}
+
+test "measure: 명시 공차가 없으면 일반공차 적용값(±)으로 판정" {
+    let d = base_dim()
+    d.tol_lower = .None
+    d.tol_upper = .None
+    d.tolerance_text = ""
+    d.applied_pm = .Some(0.2)
+    assert measured(d, "1,1,50.15\n").len() == 0
+    assert has_code(measured(d, "1,1,50.19\n"), "measured-near-limit")
+    assert has_code(measured(d, "1,1,50.21\n"), "measured-ng")
+}

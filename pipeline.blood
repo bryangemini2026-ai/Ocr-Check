@@ -1,0 +1,76 @@
+namespace metromark_validator
+
+/// 파일 경로에서 시작하는 검사 파이프라인. 파일 접근은 `std.sys.Fs`로만 하고,
+/// 검증 규칙 자체(rules/measurements)는 순수 함수다. 테스트에서는 `std.sys.MemFs`를 provide한다.
+pub struct RunError {
+    pub message: str
+}
+
+pub fn run(path: str, measure_path: str) -> Result<Report, RunError> needs { std.sys.Fs } {
+    let text: str = read_source(path)?
+    let fmt = detect_format(path, text)
+    let parsed: Parsed = if fmt == "JSON" {
+        parse_results_json(text, path)
+    } else {
+        parse_results_csv(text, path)
+    }
+
+    // 측정값은 results.json의 항목 id가 있어야 연결할 수 있다.
+    let extra: Vec<Issue> = Vec.new<Issue>()
+    if !measure_path.is_empty() {
+        if fmt != "JSON" {
+            extra.push(Issue.error(
+                "measure-requires-json",
+                "measurements",
+                "--measurements는 항목 번호(id)가 있는 results.json 입력에서만 지원함 (CSV에는 번호 열이 없음)",
+            ))
+        } else {
+            let mtext: str = read_source(measure_path)?
+            let mp = parse_measurements(mtext)
+            for mi in mp.issues {
+                extra.push(mi.clone())
+            }
+            apply_measurements(parsed.items, mp.rows, mut extra)
+        }
+    }
+
+    let report = analyze(move parsed)
+    report.with_issues(extra)
+    .Ok(report)
+}
+
+/// 텍스트 파일 읽기. 실패는 사람이 읽을 메시지로 돌려준다.
+pub fn read_source(path: str) -> Result<str, RunError> needs { std.sys.Fs } {
+    let got: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => return .Err(RunError { message: "파일을 읽을 수 없음: ${path}" }),
+        std.Malformed { .. } => return .Err(RunError { message: "파일이 UTF-8 텍스트가 아님: ${path}" }),
+    }
+    .Ok(got)
+}
+
+/// 파일의 내용과 이름으로 형식을 정한다. 확장자가 없거나 낯설면 `{`로 시작하는지 본다.
+pub fn detect_format(path: str, text: str) -> str {
+    let lower = std.text.ascii_lower_str(path)
+    if lower.ends_with(".json") {
+        "JSON"
+    } else if lower.ends_with(".csv") {
+        "CSV"
+    } else if text.trim().starts_with("{") {
+        "JSON"
+    } else {
+        "CSV"
+    }
+}
+
+/// 종료 코드 결정: ERROR가 있으면 1, `strict`면 WARN만 있어도 1, 아니면 0.
+pub fn exit_code(report: Report, strict: bool) -> u8 {
+    if report.errors > 0 {
+        1
+    } else if strict && report.warns > 0 {
+        1
+    } else {
+        0
+    }
+}

@@ -1,0 +1,225 @@
+namespace metromark_validator
+
+/// `results.csv` 머리글. fastocr-render `export.blood`의 `CSV_HEADERS`와 같은 순서·표기다.
+pub const CSV_HEADERS: [str; 9] = [
+    "페이지", "좌표", "원문", "유형", "공칭값", "공차", "계측기", "신뢰도", "검토상태",
+]
+
+/// 필드 하나를 UTF-8 문자열로. 잘못된 UTF-8이면 `.None`.
+fn decode_field(rec: csv.OwnedRecord, i: u64) -> Option<str> {
+    let decoded: Result<str, std.Malformed> = try std.text.from_utf8_slice(rec.field(i))
+    match decoded {
+        .Ok(s) => .Some(s),
+        .Err(_) => .None,
+    }
+}
+
+/// 좌표(`x,y;x,y;...`)의 점 개수와 형식이 맞는지. 빈 좌표는 GDT 항목처럼 정상이다.
+fn inspect_polygon(coord: str) -> (u64, bool) {
+    let c = coord.trim()
+    if c.is_empty() {
+        return (0, true)
+    }
+    let pts: Vec<str> = c.split(";")
+    for p in pts {
+        let xy: Vec<str> = p.split(",")
+        if xy.len() != 2 {
+            return (pts.len(), false)
+        }
+        if parse_finite_number(xy[0]) is .None || parse_finite_number(xy[1]) is .None {
+            return (pts.len(), false)
+        }
+    }
+    (pts.len(), true)
+}
+
+/// `results.csv` 텍스트(UTF-8 BOM 허용)를 읽어 정규화된 항목과 구조 문제를 돌려준다.
+pub fn parse_results_csv(text: str, source_file: str) -> Parsed {
+    let data: Vec<u8> = std.bytes.of_str(text)
+    let attempt: Result<Parsed, csv.Error> = try scan_csv(data)
+    match attempt {
+        .Ok(p) => {
+            p.source_file = source_file.clone()
+            p
+        }
+        .Err(err) => {
+            let bad = Parsed.new("CSV", source_file)
+            bad.add_issue(Issue.error("csv-syntax", "document", "CSV 구문 오류: ${err}"))
+            bad
+        }
+    }
+}
+
+fn scan_csv(data: [u8]) -> Parsed fails { csv.Error } {
+    let parsed = Parsed.new("CSV", "")
+    let opts = csv.Options.rfc4180()
+    let start = csv.bom_len(data)
+    let cur = csv.Cursor.new(start, 1)
+    let rec = csv.OwnedRecord.new()
+    let line: u64 = 1
+    let header_done: bool = false
+    let seen_coords: Map<str, bool> = Map.new<str, bool>()
+    while cur.next_record(data, opts, mut rec)? is .Some(row) {
+        let rec_line = line
+        line = row.line
+        if !header_done {
+            header_done = true
+            if !check_header(rec) {
+                parsed.add_issue(Issue.error(
+                    "csv-header",
+                    "line ${rec_line}",
+                    "머리글이 Fast-OCR results.csv와 다름: 기대값 '페이지,좌표,원문,유형,공칭값,공차,계측기,신뢰도,검토상태' (열 ${rec.len()}개)",
+                ))
+                return parsed
+            }
+            continue
+        }
+        process_row(mut parsed, rec, rec_line, mut seen_coords)
+    }
+    if !header_done {
+        parsed.add_issue(Issue.error("csv-empty", "document", "CSV 파일이 비어 있음(머리글 없음)"))
+    } else if parsed.items.len() == 0 {
+        parsed.add_issue(Issue.warn("empty-file", "document", "머리글만 있고 검사할 치수 행이 없음"))
+    }
+    let pages_seen: Map<u64, bool> = Map.new<u64, bool>()
+    for d in parsed.items {
+        if d.page > 0 && !pages_seen.contains(d.page) {
+            pages_seen.insert(d.page, true)
+        }
+    }
+    parsed.pages = pages_seen.len()
+    parsed
+}
+
+fn check_header(rec: csv.OwnedRecord) -> bool {
+    if rec.len() != 9 {
+        return false
+    }
+    for i in 0..9 {
+        match decode_field(rec, i) {
+            .Some(s) => {
+                if s.trim() != CSV_HEADERS[i] {
+                    return false
+                }
+            }
+            .None => return false,
+        }
+    }
+    true
+}
+
+fn process_row(mut parsed: Parsed, rec: csv.OwnedRecord, line: u64, mut seen_coords: Map<str, bool>) {
+    let at = "line ${line}"
+    if rec.len() != 9 {
+        parsed.add_issue(Issue.error(
+            "csv-columns",
+            at,
+            "열 개수 ${rec.len()}개, 기대값 9개(페이지,좌표,원문,유형,공칭값,공차,계측기,신뢰도,검토상태)",
+        ))
+        return
+    }
+    let cols: Vec<str> = Vec.new<str>()
+    for i in 0..9 {
+        match decode_field(rec, i) {
+            .Some(s) => cols.push(move s),
+            .None => {
+                parsed.add_issue(Issue.error("csv-utf8", at, "열 ${i + 1} — UTF-8로 읽을 수 없음"))
+                return
+            }
+        }
+    }
+
+    // 페이지
+    let page_t = cols[0].trim()
+    let page: u64 = 0
+    match parse_positive_int(page_t) {
+        .Some(n) => page = n,
+        .None => parsed.add_issue(Issue.error("page-number", at, "페이지 값 '${page_t}' — 1 이상의 정수여야 함")),
+    }
+
+    // 공칭값
+    let nominal: Option<f64> = .None
+    let nominal_t = cols[4].trim()
+    if !nominal_t.is_empty() {
+        match parse_finite_number(nominal_t) {
+            .Some(x) => nominal = .Some(x),
+            .None => parsed.add_issue(Issue.error("bad-number", at, "공칭값 '${nominal_t}' — 유한한 숫자로 읽을 수 없음")),
+        }
+    }
+
+    // 공차
+    let tol_lower: Option<f64> = .None
+    let tol_upper: Option<f64> = .None
+    let tol_general: bool = false
+    let tol_t = cols[5].trim()
+    match parse_tolerance_text(tol_t) {
+        .Empty => {}
+        .Symmetric { pm } => {
+            tol_lower = .Some(0.0 - pm)
+            tol_upper = .Some(pm)
+        }
+        .General { pm } => {
+            tol_lower = .Some(0.0 - pm)
+            tol_upper = .Some(pm)
+            tol_general = true
+        }
+        .Limits { lower, upper } => {
+            tol_lower = .Some(lower)
+            tol_upper = .Some(upper)
+        }
+        .Bad { reason } => {
+            parsed.add_issue(Issue.error("bad-tolerance", at, "공차 표기 '${tol_t}' — 읽을 수 없음: ${reason}"))
+        }
+    }
+
+    // 신뢰도 (CSV에는 detection/recognition 중 낮은 값 하나만 실린다)
+    let conf: Option<f64> = .None
+    let conf_t = cols[7].trim()
+    if !conf_t.is_empty() {
+        match parse_finite_number(conf_t) {
+            .Some(x) => conf = .Some(x),
+            .None => parsed.add_issue(Issue.error("bad-number", at, "신뢰도 '${conf_t}' — 유한한 숫자로 읽을 수 없음")),
+        }
+    }
+
+    // 좌표
+    let coord = cols[1].trim()
+    let (points, polygon_ok) = inspect_polygon(coord)
+    if !polygon_ok {
+        parsed.add_issue(Issue.warn("polygon-format", at, "좌표 '${coord}'가 'x,y;x,y;...' 형식이 아님"))
+    }
+    if !coord.is_empty() && page > 0 {
+        let key: str = "$page|$coord"
+        if seen_coords.contains(key) {
+            parsed.add_issue(Issue.error("dup-coordinate", at, "같은 페이지($page)에 같은 좌표 영역이 두 번 나옴"))
+        } else {
+            seen_coords.insert(move key, true)
+        }
+    }
+
+    let dim = Dimension {
+        page,
+        id: 0,
+        line,
+        raw_text: cols[2].trim().clone(),
+        kind: cols[3].trim().clone(),
+        nominal,
+        tol_lower,
+        tol_upper,
+        tol_general,
+        tolerance_text: tol_t.clone(),
+        applied_pm: .None,
+        det_confidence: conf,
+        rec_confidence: conf,
+        status: cols[8].trim().clone(),
+        matched_by: "",
+        manual_override: false,
+        review_reasons: 0,
+        unknown_reasons: "",
+        polygon_points: points,
+        thread_pitch: .None,
+        chamfer_angle: .None,
+        source_json: false,
+    }
+    parsed.add_item(move dim)
+}

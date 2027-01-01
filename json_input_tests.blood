@@ -1,0 +1,82 @@
+namespace metromark_validator
+
+fn parse_json_str(text: str) -> Parsed {
+    parse_results_json(text, "test.json")
+}
+
+test "json: 정상 문서 2건을 읽어 필드를 옮긴다" {
+    let p = parse_json_str(mini_json(""))
+    assert p.issues.len() == 0
+    assert p.format == "JSON" && p.pages == 1 && p.items.len() == 2
+    assert p.rules_file == "r.yaml"
+    let d = p.items[0]
+    assert d.kind == "Length" && opt_is(d.nominal, 50.0)
+    assert opt_is(d.tol_lower, -0.03) && opt_is(d.tol_upper, 0.03)
+    assert opt_is(d.det_confidence, 0.94) && opt_is(d.rec_confidence, 0.89)
+    assert opt_is(d.applied_pm, 0.03) && d.status == "Auto" && d.matched_by == "ToleranceRule"
+    assert d.polygon_points == 4 && d.source_json
+    assert p.items[1].kind == "GdtFrame" && p.items[1].nominal is .None
+    assert p.items[1].review_reasons == 1 && p.items[1].unknown_reasons.is_empty()
+}
+
+test "json: 모르는 필드는 무시한다(전방 호환)" {
+    let text = mini_json(",\"future_field\":{\"x\":1}")
+    let doc = text.replace("\"schema_version\":1,", "\"schema_version\":1,\"extra_top\":true,")
+    let p = parse_json_str(doc)
+    assert p.issues.len() == 0 && p.items.len() == 2
+}
+
+test "json: 중복 id와 페이지 불일치, id 0" {
+    let p1 = parse_json_str(mini_json("").replace("\"id\":2,\"page\":1", "\"id\":1,\"page\":1"))
+    assert has_code(p1.issues, "dup-id")
+
+    let p2 = parse_json_str(mini_json("").replace("\"id\":2,\"page\":1", "\"id\":2,\"page\":9"))
+    assert has_code(p2.issues, "page-mismatch")
+
+    let p3 = parse_json_str(mini_json("").replace("\"id\":2,\"page\":1", "\"id\":0,\"page\":1"))
+    assert has_code(p3.issues, "id-range")
+}
+
+test "json: Parse 래퍼와 알 수 없는 review_reasons" {
+    let text = mini_json("").replace(
+        "\"RuleRequiresReview\"",
+        "{\"Parse\":\"LowDetectionConfidence\"},{\"Parse\":\"Mystery\"},7",
+    )
+    let p = parse_json_str(text)
+    let d = p.items[1]
+    assert d.review_reasons == 3
+    assert d.unknown_reasons.contains("Mystery") && d.unknown_reasons.contains("알 수 없는 형식")
+    assert has_code(validate(p.items), "unknown-review-reason")
+}
+
+test "json: schema_version 불일치와 빈 pages" {
+    let p1 = parse_json_str(mini_json("").replace("\"schema_version\":1", "\"schema_version\":2"))
+    assert has_code(p1.issues, "schema-version") && p1.items.len() == 0
+
+    let p2 = parse_json_str("{\"schema_version\":1,\"pages\":[]}")
+    assert has_code(p2.issues, "no-pages")
+}
+
+test "json: 구문 오류와 타입 오류는 문서 오류로 보고한다" {
+    let p1 = parse_json_str("{\"schema_version\":1,\"pages\":[")
+    assert has_code(p1.issues, "json-syntax") && p1.items.len() == 0
+
+    let p2 = parse_json_str(mini_json("").replace("\"nominal\":50.0", "\"nominal\":\"50\""))
+    assert has_code(p2.issues, "json-syntax")
+
+    let p3 = parse_json_str("{\"schema_version\":1,\"pages\":5}")
+    assert has_code(p3.issues, "json-syntax")
+}
+
+test "json: 페이지 번호·크기·dpi" {
+    let text: str = "{\"schema_version\":1,\"pages\":[{\"page\":0,\"width_px\":0,\"height_px\":10,\"dpi\":[1.0],\"image_file\":null,\"items\":[]}]}"
+    let p = parse_json_str(text)
+    assert has_code(p.issues, "page-number")
+    assert has_code(p.issues, "page-size")
+    assert has_code(p.issues, "dpi-format")
+    assert has_code(p.issues, "empty-page")
+
+    let text2: str = "{\"schema_version\":1,\"pages\":[{\"page\":1,\"width_px\":10,\"height_px\":10,\"dpi\":null,\"image_file\":null,\"items\":[]},{\"page\":1,\"width_px\":10,\"height_px\":10,\"dpi\":[0.0,300.0],\"image_file\":null,\"items\":[]}]}"
+    let p2 = parse_json_str(text2)
+    assert has_code(p2.issues, "dup-page") && has_code(p2.issues, "dpi-range")
+}

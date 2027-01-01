@@ -1,0 +1,64 @@
+namespace metromark_validator
+
+test "pipeline: 확장자와 내용으로 형식을 정한다" {
+    assert detect_format("out/results.json", "") == "JSON"
+    assert detect_format("OUT/RESULTS.JSON", "pages") == "JSON"
+    assert detect_format("out/results.csv", "") == "CSV"
+    assert detect_format("out/data.txt", "  {\"a\":1}") == "JSON"
+    assert detect_format("out/data.txt", "페이지,좌표") == "CSV"
+}
+
+test "pipeline: MemFs에 올린 results.json + 측정값 CSV를 끝까지 검증한다" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("results.json", mini_json(""))?
+        std.sys.write_text("measurements.csv", "페이지,번호,측정값\n1,1,50.01\n")?
+        let r = run("results.json", "measurements.csv")?
+        assert r.format == "JSON" && r.items == 2 && r.pages == 1
+        assert r.source_file == "results.json" && r.rules_file == "r.yaml"
+        assert r.errors == 0 && r.warns == 0
+        assert exit_code(r, false) == 0 && exit_code(r, true) == 0
+        let text = r.render()
+        assert text.contains("통과") && text.contains("치수 항목 2건")
+    }
+}
+
+test "pipeline: MemFs에서 오류가 있으면 보고서 ERROR 수와 종료 코드가 오른다" {
+    provide { std.sys.MemFs } {
+        let bad = mini_json("").replace("\"id\":2,\"page\":1", "\"id\":1,\"page\":1")
+        std.sys.write_text("dup.json", bad)?
+        let r = run("dup.json", "")?
+        assert r.errors >= 1 && exit_code(r, false) == 1
+        assert r.render().contains("검증 실패") && r.render().contains("dup-id")
+    }
+}
+
+test "pipeline: WARN만 있으면 기본은 통과, --strict는 실패" {
+    provide { std.sys.MemFs } {
+        let warn_json = mini_json("").replace("\"recognition_confidence\":0.89", "\"recognition_confidence\":0.61")
+        std.sys.write_text("warn.json", warn_json)?
+        let r = run("warn.json", "")?
+        assert r.errors == 0 && r.warns == 1
+        assert exit_code(r, false) == 0 && exit_code(r, true) == 1
+    }
+}
+
+test "pipeline: CSV 입력에 측정값을 붙이면 오류로 알린다" {
+    provide { std.sys.MemFs } {
+        let csv: str = "페이지,좌표,원문,유형,공칭값,공차,계측기,신뢰도,검토상태\n1,\"1,2;3,4\",50±0.03,Length,50,±0.03,M.M,0.8900,Auto\n"
+        std.sys.write_text("results.csv", csv)?
+        std.sys.write_text("m.csv", "페이지,번호,측정값\n1,1,50.0\n")?
+        let r = run("results.csv", "m.csv")?
+        assert has_code(r.issues, "measure-requires-json")
+        assert r.items == 1 && r.pages == 1 && r.format == "CSV"
+    }
+}
+
+test "pipeline: 없는 파일은 Err로 돌려준다" {
+    provide { std.sys.MemFs } {
+        let res: Result<Report, RunError> = run("missing.json", "")
+        match res {
+            .Ok(_) => assert false,
+            .Err(e) => assert e.message.contains("missing.json"),
+        }
+    }
+}

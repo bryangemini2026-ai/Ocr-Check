@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "notice": "자동 판정은 참고용이며 최종 확정은 검사 담당자 승인이 필요합니다.",
+  "source_file": "drawing/plate-04.tif",
+  "rules_file": "config/gauge_rules.yaml",
+  "pages": [
+    {
+      "page": 1,
+      "width_px": 1000,
+      "height_px": 800,
+      "dpi": null,
+      "image_file": null,
+      "items": [
+        {
+          "id": 1,
+          "page": 1,
+          "polygon": [
+            {
+              "x": 20.0,
+              "y": 30.0
+            },
+            {
+              "x": 180.0,
+              "y": 30.0
+            },
+            {
+              "x": 180.0,
+              "y": 72.0
+            },
+            {
+              "x": 20.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": "50±0.03",
+          "kind": "Length",
+          "nominal": "50",
+          "tolerance": null,
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.9,
+          "recognition_confidence": 0.9,
+          "auto_gauge": "M.M",
+          "gauge": "M.M",
+          "matched_by": "ToleranceRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        }
+      ]
+    }
+  ]
+}

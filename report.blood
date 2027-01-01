@@ -1,0 +1,82 @@
+namespace metromark_validator
+
+/// 검사 한 번의 결과 묶음. `main`은 이 값만 보고 종료 코드와 출력을 정한다.
+pub struct Report {
+    pub format: str
+    pub source_file: str
+    pub rules_file: str
+    pub pages: u64
+    pub items: u64
+    pub errors: u64,
+    pub warns: u64,
+    pub issues: Vec<Issue>,
+}
+
+/// 파싱 결과(구조 문제 + 항목)에 규칙 검증을 더해 최종 보고서를 만든다.
+pub fn analyze(move parsed: Parsed) -> Report {
+    let fmt = parsed.format.clone()
+    let src = parsed.source_file.clone()
+    let rules = parsed.rules_file.clone()
+    let pages = parsed.pages
+    let items = parsed.items.len()
+    let all: Vec<Issue> = Vec.new<Issue>()
+    for i in parsed.issues {
+        all.push(i.clone())
+    }
+    for i in validate(parsed.items) {
+        all.push(i.clone())
+    }
+    let errors: u64 = 0
+    let warns: u64 = 0
+    for i in all {
+        match i.severity {
+            .Error => errors += 1,
+            .Warn => warns += 1,
+        }
+    }
+    Report {
+        format: fmt,
+        source_file: src,
+        rules_file: rules,
+        pages,
+        items,
+        errors,
+        warns,
+        issues: all,
+    }
+}
+
+/// 측정값 검사 결과를 보고서에 합친다.
+pub fn Report.with_issues(mut r: Report, extra: Vec<Issue>) {
+    for i in extra {
+        match i.severity {
+            .Error => r.errors += 1,
+            .Warn => r.warns += 1,
+        }
+        r.issues.push(i.clone())
+    }
+}
+
+pub fn Report.ok(r: Report) -> bool {
+    r.errors == 0
+}
+
+/// 사람이 읽는 요약 리포트(한국어).
+pub fn Report.render(r: Report) -> str {
+    let out: str = ""
+    out.push("MetroMark validator — Fast-OCR(MetroMark AI) 결과 검증\n")
+    out.push("파일: ${r.source_file} (${r.format})\n")
+    if !r.rules_file.is_empty() {
+        out.push("규칙 파일: ${r.rules_file}\n")
+    }
+    out.push("검사 대상: 페이지 ${r.pages}개, 치수 항목 ${r.items}건\n")
+    let verdict: str = if r.errors > 0 { "검증 실패" } else { "통과" }
+    out.push("결과: ${verdict} — ERROR ${r.errors}건, WARN ${r.warns}건\n")
+    if !r.issues.is_empty() {
+        out.push("\n")
+        for i in r.issues {
+            out.push("  ${i.severity.label()} [${i.code}] ${i.at}: ${i.message}\n")
+        }
+    }
+    out
+}

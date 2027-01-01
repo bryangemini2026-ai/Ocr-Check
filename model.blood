@@ -1,0 +1,160 @@
+namespace metromark_validator
+
+/// Fast-OCR(MetroMark AI) `results.json`의 `schema_version` 값 (fastocr-render `SCHEMA_VERSION`).
+pub const SCHEMA_VERSION: u64 = 1
+
+/// fastocr-parse `MIN_CONFIDENCE` — 이 값 미만의 인식/검출 신뢰도는 검토 대상이다.
+pub const MIN_CONFIDENCE: f64 = 0.8
+
+/// 진단 등급. `Error`는 검증 실패(종료 코드 1), `Warn`은 사람이 확인할 참고 사항이다.
+@derive(Copy, Eq)
+pub enum Severity {
+    Error,
+    Warn,
+}
+
+pub fn Severity.label(s: Severity) -> str {
+    match s {
+        .Error => "ERROR",
+        .Warn => "WARN",
+    }
+}
+
+/// 검증기가 찾아낸 문제 1건. `at`은 사람이 읽는 위치(예: `page 1 / id 3`, `line 5`).
+pub struct Issue {
+    pub severity: Severity
+    pub code: str
+    pub at: str
+    pub message: str
+}
+
+pub fn Issue.error(code: str, at: str, message: str) -> Issue {
+    Issue { severity: .Error, code: code.clone(), at: at.clone(), message: message.clone() }
+}
+
+pub fn Issue.warn(code: str, at: str, message: str) -> Issue {
+    Issue { severity: .Warn, code: code.clone(), at: at.clone(), message: message.clone() }
+}
+
+/// `results.json` 항목 또는 `results.csv` 행 하나를 검증하기 쉬운 모양으로 옮긴 것.
+/// CSV에는 id·공차 원문 밖의 세부 정보가 없으므로 해당 필드는 기본값으로 둔다.
+pub struct Dimension {
+    pub page: u64
+    pub id: u64
+    pub line: u64
+    pub raw_text: str
+    pub kind: str
+    pub nominal: Option<f64>
+    pub tol_lower: Option<f64>
+    pub tol_upper: Option<f64>
+    /// CSV 공차 표기에 `(일반공차)`가 붙어 있었는지.
+    pub tol_general: bool
+    /// CSV/JSON에 적힌 공차 표기 원문(오류 메시지용).
+    pub tolerance_text: str
+    pub applied_pm: Option<f64>
+    pub det_confidence: Option<f64>
+    pub rec_confidence: Option<f64>
+    pub status: str
+    pub matched_by: str
+    pub manual_override: bool
+    pub review_reasons: u64
+    /// 알 수 없는 review_reason 표기(있으면 쉼표로 이어 붙임).
+    pub unknown_reasons: str
+    pub polygon_points: u64
+    pub thread_pitch: Option<f64>
+    pub chamfer_angle: Option<f64>
+    /// JSON(results.json)에서 온 항목인지. CSV에는 없는 필드(matched_by 등)를 구분한다.
+    pub source_json: bool
+}
+
+/// 위치를 사람이 읽는 문자열로: JSON은 `page P / id N`, CSV는 `line N`.
+pub fn Dimension.at(d: Dimension) -> str {
+    if d.line > 0 {
+        "line ${d.line}"
+    } else {
+        "page ${d.page} / id ${d.id}"
+    }
+}
+
+/// 파일 하나를 파싱한 결과. 구조 오류(`issues`)와 정규화된 항목(`items`)을 함께 돌려준다.
+pub struct Parsed {
+    pub format: str
+    pub source_file: str
+    pub rules_file: str
+    pub pages: u64
+    pub items: Vec<Dimension>,
+    pub issues: Vec<Issue>,
+}
+
+pub fn Parsed.new(format: str, source_file: str) -> Parsed {
+    Parsed {
+        format: format.clone(),
+        source_file: source_file.clone(),
+        rules_file: "",
+        pages: 0,
+        items: Vec.new<Dimension>(),
+        issues: Vec.new<Issue>(),
+    }
+}
+
+pub fn Parsed.add_issue(mut p: Parsed, move issue: Issue) {
+    p.issues.push(issue)
+}
+
+pub fn Parsed.add_item(mut p: Parsed, move d: Dimension) {
+    p.items.push(d)
+}
+
+/// `results.json`의 `kind` 값(serde enum 이름)인지.
+pub fn is_known_kind(k: str) -> bool {
+    match k {
+        "Length" | "Diameter" | "Radius" | "Chamfer" | "Angle" | "Thread" | "GdtFrame" | "GeneralTolerance" | "Unknown" => true,
+        _ => false,
+    }
+}
+
+/// `results.json`의 `status` / CSV `검토상태` 값인지.
+pub fn is_known_status(s: str) -> bool {
+    match s {
+        "Auto" | "NeedsReview" | "Confirmed" => true,
+        _ => false,
+    }
+}
+
+/// `results.json`의 `matched_by` 값인지.
+pub fn is_known_matched_by(m: str) -> bool {
+    match m {
+        "KindRule" | "LargeGeneralTolerance" | "ToleranceRule" | "PageGeneralToleranceRule" | "DefaultGeneralToleranceRule" | "LearnedFeedback" | "Unmatched" => true,
+        _ => false,
+    }
+}
+
+/// 이 종류의 치수는 공칭값이 반드시 있어야 한다.
+pub fn kind_needs_nominal(kind: str) -> bool {
+    match kind {
+        "Length" | "Diameter" | "Radius" | "Chamfer" | "Angle" | "Thread" => true,
+        _ => false,
+    }
+}
+
+/// 공칭값이 0보다 커야 하는 종류(각도 제외).
+pub fn kind_positive_nominal(kind: str) -> bool {
+    match kind {
+        "Length" | "Diameter" | "Radius" | "Chamfer" | "Thread" => true,
+        _ => false,
+    }
+}
+
+/// 공차가 붙을 수 있는 종류. GDT 프레임·일반공차는 공차를 가질 수도, 갖지 않을 수도 있다
+/// (fastocr-render 테스트도 GdtFrame에 lower/upper 공차를 넣는다). 미분류(Unknown)만 의심한다.
+pub fn kind_allows_tolerance(kind: str) -> bool {
+    kind != "Unknown"
+}
+
+/// Fast-OCR `DecisionReason` / `ReviewReason`으로 알려진 표기인지(Parse 래퍼는 벗겨서 전달).
+pub fn is_known_reason(r: str) -> bool {
+    match r {
+        "BoxedCritical" | "UnsafeGauge" | "LearningSuggestion" | "RuleRequiresReview" | "UnmatchedDimension" | "ConflictingGeneralTolerance" | "MissingText" | "InvalidConfidence" | "LowDetectionConfidence" | "LowRecognitionConfidence" | "AmbiguousLeadingZero" | "UnsupportedFormat" | "InvalidTolerance" | "RequiresContext" => true,
+        _ => false,
+    }
+}

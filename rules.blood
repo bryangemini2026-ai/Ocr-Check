@@ -1,0 +1,166 @@
+namespace metromark_validator
+
+/// 정규화된 치수 전체에 검증 규칙을 적용한다. 순수 함수 — 파일·표준입출력·시계를 만지지 않는다.
+pub fn validate(items: Vec<Dimension>) -> Vec<Issue> {
+    let issues: Vec<Issue> = Vec.new<Issue>()
+    for d in items {
+        check_dimension(d, mut issues)
+    }
+    issues
+}
+
+fn check_dimension(d: Dimension, mut issues: Vec<Issue>) {
+    let at = d.at()
+    check_identity(d, at, mut issues)
+    check_text(d, at, mut issues)
+    check_nominal(d, at, mut issues)
+    check_tolerance(d, at, mut issues)
+    check_confidence(d, at, mut issues)
+    check_extras(d, at, mut issues)
+}
+
+/// 유형·검토상태·매칭방식·검토사유 표기가 Fast-OCR의 알려진 값인지.
+fn check_identity(d: Dimension, at: str, mut issues: Vec<Issue>) {
+    if d.kind.is_empty() {
+        issues.push(Issue.error("missing-kind", at, "유형(kind)이 비어 있음"))
+    } else if !is_known_kind(d.kind) {
+        issues.push(Issue.error("unknown-kind", at, "알 수 없는 유형 '${d.kind}' (Length|Diameter|Radius|Chamfer|Angle|Thread|GdtFrame|GeneralTolerance|Unknown)"))
+    }
+    if d.status.is_empty() {
+        issues.push(Issue.error("missing-status", at, "검토상태(status)가 비어 있음"))
+    } else if !is_known_status(d.status) {
+        issues.push(Issue.error("unknown-status", at, "알 수 없는 검토상태 '${d.status}' (Auto|NeedsReview|Confirmed)"))
+    }
+    if d.source_json {
+        if d.matched_by.is_empty() {
+            issues.push(Issue.error("missing-matched-by", at, "matched_by가 비어 있음"))
+        } else if !is_known_matched_by(d.matched_by) {
+            issues.push(Issue.error("unknown-matched-by", at, "알 수 없는 matched_by '${d.matched_by}'"))
+        }
+        if !d.unknown_reasons.is_empty() {
+            issues.push(Issue.warn("unknown-review-reason", at, "알 수 없는 review_reasons 표기: ${d.unknown_reasons}"))
+        }
+    }
+}
+
+/// 원문(raw_text)과 좌표(polygon) 유무.
+fn check_text(d: Dimension, at: str, mut issues: Vec<Issue>) {
+    let text_empty = d.raw_text.trim().is_empty()
+    if text_empty && kind_needs_nominal(d.kind) {
+        issues.push(Issue.error("missing-raw-text", at, "치수(${d.kind})인데 원문(raw_text)이 비어 있음"))
+    }
+    if d.polygon_points == 0 && kind_needs_nominal(d.kind) {
+        issues.push(Issue.warn("no-polygon", at, "치수(${d.kind})인데 좌표(polygon) 영역이 없음"))
+    }
+}
+
+/// 공칭값 존재 여부와 치수 종류별 범위.
+fn check_nominal(d: Dimension, at: str, mut issues: Vec<Issue>) {
+    if kind_needs_nominal(d.kind) {
+        if d.nominal is .None {
+            issues.push(Issue.error("missing-nominal", at, "치수(${d.kind})인데 공칭값(nominal)이 없음"))
+        }
+    }
+    if d.nominal is .Some(x) {
+        if kind_positive_nominal(d.kind) && x <= 0.0 {
+            issues.push(Issue.error("nominal-range", at, "공칭값 ${x} — ${d.kind} 치수는 0보다 커야 함"))
+        }
+        if d.kind == "Angle" && (x <= 0.0 || x > 360.0) {
+            issues.push(Issue.error("nominal-range", at, "각도 공칭값 ${x} — (0, 360] 범위 밖"))
+        }
+    }
+}
+
+fn tolerance_desc(d: Dimension) -> str {
+    if !d.tolerance_text.is_empty() {
+        return "표기 '${d.tolerance_text}'"
+    }
+    match (d.tol_lower, d.tol_upper) {
+        (.Some(lo), .Some(hi)) => "lower=${lo}, upper=${hi}",
+        _ => "(공차 없음)",
+    }
+}
+
+/// 공차 하한/상한 논리와 공칭값과의 관계.
+fn check_tolerance(d: Dimension, at: str, mut issues: Vec<Issue>) {
+    let has_lower = d.tol_lower is .Some(_)
+    let has_upper = d.tol_upper is .Some(_)
+    if has_lower != has_upper {
+        issues.push(Issue.error("tolerance-incomplete", at, "공차 하한/상한 중 한쪽만 있음 ${tolerance_desc(d)}"))
+    }
+    if d.tol_lower is .Some(lo) && d.tol_upper is .Some(hi) {
+        if lo > hi {
+            issues.push(Issue.error("tol-reversed", at, "공차 하한 ${lo} > 상한 ${hi} — ${tolerance_desc(d)}"))
+        } else if lo == 0.0 && hi == 0.0 {
+            issues.push(Issue.warn("tol-zero", at, "공차 폭이 0(±0) — 검도 여유가 없음"))
+        }
+        if !kind_allows_tolerance(d.kind) && is_known_kind(d.kind) {
+            issues.push(Issue.warn("tol-unexpected", at, "${d.kind} 항목에 공차가 있음(${tolerance_desc(d)})"))
+        }
+        if d.nominal is .Some(n) {
+            let lower_limit = n + lo
+            let upper_limit = n + hi
+            if kind_positive_nominal(d.kind) && lower_limit <= 0.0 {
+                issues.push(Issue.warn("limit-nonpositive", at, "공차 하한 적용값 ${lower_limit} — 0 이하 (공칭 ${n}, 하한 ${lo})"))
+            }
+            if kind_positive_nominal(d.kind) && upper_limit <= 0.0 {
+                issues.push(Issue.warn("limit-nonpositive", at, "공차 상한 적용값 ${upper_limit} — 0 이하 (공칭 ${n}, 상한 ${hi})"))
+            }
+        }
+    }
+    if d.applied_pm is .Some(pm) {
+        if pm < 0.0 {
+            issues.push(Issue.error("applied-tolerance-negative", at, "적용 일반공차 ±값 ${pm} — 음수"))
+        } else if pm == 0.0 {
+            issues.push(Issue.warn("applied-tolerance-zero", at, "적용 일반공차 ±값이 0"))
+        }
+    }
+}
+
+/// OCR 신뢰도 범위와 MIN_CONFIDENCE 미만 경고, 상태 일관성.
+fn check_confidence(d: Dimension, at: str, mut issues: Vec<Issue>) {
+    let det = d.det_confidence
+    let rec = d.rec_confidence
+    if det is .Some(v) {
+        if v < 0.0 || v > 1.0 {
+            issues.push(Issue.error("confidence-range", at, "detection_confidence ${v} — [0, 1] 범위 밖"))
+        }
+    }
+    if rec is .Some(v) {
+        if v < 0.0 || v > 1.0 {
+            issues.push(Issue.error("confidence-range", at, "recognition_confidence ${v} — [0, 1] 범위 밖"))
+        }
+    }
+    if det is .Some(_) && rec is .None {
+        issues.push(Issue.warn("confidence-incomplete", at, "detection_confidence만 있고 recognition_confidence가 없음"))
+    }
+    if rec is .Some(_) && det is .None {
+        issues.push(Issue.warn("confidence-incomplete", at, "recognition_confidence만 있고 detection_confidence가 없음"))
+    }
+    if det is .Some(a) && rec is .Some(b) {
+        let v = std.f64.min(a, b)
+        if v >= 0.0 && v <= 1.0 && v < MIN_CONFIDENCE {
+            issues.push(Issue.warn("low-confidence", at, "신뢰도 ${v} — 기준 ${MIN_CONFIDENCE} 미만, 사람 검토 필요"))
+        }
+    }
+    if det is .None && rec is .None && d.status == "Auto" {
+        issues.push(Issue.warn("missing-confidence", at, "검토상태가 Auto인데 신뢰도 값이 없음"))
+    }
+    if d.status == "Auto" && d.review_reasons > 0 {
+        issues.push(Issue.warn("auto-with-reasons", at, "Auto 판정인데 review_reasons가 ${d.review_reasons}건 있음"))
+    }
+}
+
+/// 나사 피치·모따기 각도 같은 부가 값.
+fn check_extras(d: Dimension, at: str, mut issues: Vec<Issue>) {
+    if d.thread_pitch is .Some(p) {
+        if p <= 0.0 {
+            issues.push(Issue.error("thread-pitch-range", at, "나사 피치 ${p} — 0 이하"))
+        }
+    }
+    if d.chamfer_angle is .Some(a) {
+        if a <= 0.0 || a >= 90.0 {
+            issues.push(Issue.warn("chamfer-angle-range", at, "모따기 각도 ${a} — (0, 90) 범위 밖"))
+        }
+    }
+}

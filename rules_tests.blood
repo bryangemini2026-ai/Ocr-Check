@@ -1,0 +1,177 @@
+namespace metromark_validator
+
+test "rules: 정상 치수는 문제 없음" {
+    let issues = validate_one(base_dim())
+    assert issues.len() == 0
+}
+
+test "rules: 공칭값 누락·0 이하·각도 범위" {
+    let d1 = base_dim()
+    d1.nominal = .None
+    let i1 = validate_one(d1)
+    assert has_code(i1, "missing-nominal") && count_severity(i1, Severity.Error) == 1
+
+    let d2 = base_dim()
+    d2.nominal = .Some(0.0)
+    assert has_code(validate_one(d2), "nominal-range")
+
+    let d3 = base_dim()
+    d3.kind = "Diameter"
+    d3.nominal = .Some(-4.5)
+    assert has_code(validate_one(d3), "nominal-range")
+
+    let d4 = base_dim()
+    d4.kind = "Angle"
+    d4.nominal = .Some(400.0)
+    assert has_code(validate_one(d4), "nominal-range")
+
+    let d5 = base_dim()
+    d5.kind = "Angle"
+    d5.nominal = .Some(360.0)
+    assert validate_one(d5).len() == 0
+}
+
+test "rules: 공차 역전·0 공차·공차 한쪽 누락" {
+    let d1 = base_dim()
+    d1.tol_lower = .Some(0.05)
+    d1.tol_upper = .Some(-0.02)
+    let i1 = validate_one(d1)
+    assert has_code(i1, "tol-reversed") && count_severity(i1, Severity.Error) == 1
+
+    let d2 = base_dim()
+    d2.tol_lower = .Some(0.0)
+    d2.tol_upper = .Some(0.0)
+    let i2 = validate_one(d2)
+    assert has_code(i2, "tol-zero") && count_severity(i2, Severity.Error) == 0
+
+    let d3 = base_dim()
+    d3.tol_upper = .None
+    assert has_code(validate_one(d3), "tolerance-incomplete")
+}
+
+test "rules: 공차 적용 하한이 0 이하가 되면 경고" {
+    let d = base_dim()
+    d.nominal = .Some(20.0)
+    d.tol_lower = .Some(-30.0)
+    d.tol_upper = .Some(-5.0)
+    let issues = validate_one(d)
+    assert has_code(issues, "limit-nonpositive") && count_severity(issues, Severity.Error) == 0
+}
+
+test "rules: 적용 일반공차 음수·0" {
+    let d1 = base_dim()
+    d1.applied_pm = .Some(-0.02)
+    assert has_code(validate_one(d1), "applied-tolerance-negative")
+
+    let d2 = base_dim()
+    d2.applied_pm = .Some(0.0)
+    assert has_code(validate_one(d2), "applied-tolerance-zero")
+}
+
+test "rules: 신뢰도 범위·저신뢰·누락·불완전" {
+    let d1 = base_dim()
+    d1.det_confidence = .Some(1.2)
+    let i1 = validate_one(d1)
+    assert has_code(i1, "confidence-range")
+
+    let d2 = base_dim()
+    d2.det_confidence = .Some(0.71)
+    d2.rec_confidence = .Some(0.92)
+    let i2 = validate_one(d2)
+    assert has_code(i2, "low-confidence") && count_severity(i2, Severity.Error) == 0
+
+    let d3 = base_dim()
+    d3.det_confidence = .None
+    d3.rec_confidence = .None
+    assert has_code(validate_one(d3), "missing-confidence")
+
+    let d4 = base_dim()
+    d4.rec_confidence = .None
+    assert has_code(validate_one(d4), "confidence-incomplete")
+
+    // 0.80 경계값은 경고 대상이 아니다
+    let d5 = base_dim()
+    d5.det_confidence = .Some(0.8)
+    d5.rec_confidence = .Some(0.8)
+    assert validate_one(d5).len() == 0
+}
+
+test "rules: 알 수 없는 열거값과 review_reasons 표기" {
+    let d = base_dim()
+    d.kind = "Bogus"
+    d.status = "Approved"
+    d.matched_by = "Magic"
+    d.unknown_reasons = "WeirdReason"
+    let issues = validate_one(d)
+    assert has_code(issues, "unknown-kind")
+    assert has_code(issues, "unknown-status")
+    assert has_code(issues, "unknown-matched-by")
+    assert has_code(issues, "unknown-review-reason")
+}
+
+test "rules: Auto인데 review_reasons가 있으면 경고" {
+    let d = base_dim()
+    d.review_reasons = 2
+    let issues = validate_one(d)
+    assert has_code(issues, "auto-with-reasons") && count_severity(issues, Severity.Error) == 0
+}
+
+test "rules: 원문·좌표 누락은 치수 종류에 따라 다르다" {
+    let d1 = base_dim()
+    d1.raw_text = "  "
+    d1.polygon_points = 0
+    let i1 = validate_one(d1)
+    assert has_code(i1, "missing-raw-text") && has_code(i1, "no-polygon")
+
+    let d2 = base_dim()
+    d2.kind = "GdtFrame"
+    d2.nominal = .None
+    d2.tol_lower = .None
+    d2.tol_upper = .None
+    d2.raw_text = ""
+    d2.polygon_points = 0
+    d2.status = "NeedsReview"
+    d2.det_confidence = .None
+    d2.rec_confidence = .None
+    d2.review_reasons = 1
+    assert validate_one(d2).len() == 0
+}
+
+test "rules: 나사 피치와 모따기 각도" {
+    let d1 = base_dim()
+    d1.kind = "Thread"
+    d1.thread_pitch = .Some(0.0)
+    assert has_code(validate_one(d1), "thread-pitch-range")
+
+    let d2 = base_dim()
+    d2.kind = "Chamfer"
+    d2.chamfer_angle = .Some(95.0)
+    assert has_code(validate_one(d2), "chamfer-angle-range")
+}
+
+test "rules: CSV 항목은 matched_by 검사를 하지 않는다" {
+    let d = base_dim()
+    d.source_json = false
+    d.matched_by = ""
+    assert validate_one(d).len() == 0
+}
+
+test "rules: GdtFrame 공차는 허용, Unknown 공차는 경고" {
+    let d1 = base_dim()
+    d1.kind = "GdtFrame"
+    d1.nominal = .None
+    d1.raw_text = ""
+    d1.tol_lower = .Some(-0.05)
+    d1.tol_upper = .Some(-0.02)
+    d1.status = "NeedsReview"
+    let i1 = validate_one(d1)
+    assert !has_code(i1, "tol-unexpected") && count_severity(i1, Severity.Error) == 0
+
+    let d2 = base_dim()
+    d2.kind = "Unknown"
+    d2.nominal = .None
+    d2.raw_text = ""
+    d2.status = "NeedsReview"
+    let i2 = validate_one(d2)
+    assert has_code(i2, "tol-unexpected") && count_severity(i2, Severity.Error) == 0
+}

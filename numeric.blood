@@ -1,0 +1,38 @@
+namespace metromark_validator
+
+/// 유한한 십진 실수만 받는다. `NaN`, `inf`, `Infinity`, 문자 섞임, 빈 값은 모두 `.None`.
+pub fn parse_finite_number(token: str) -> Option<f64> {
+    let t = token.trim()
+    if t.is_empty() {
+        return .None
+    }
+    let parsed: Result<f64, std.Malformed> = try std.num.parse_f64(t)
+    match parsed {
+        .Ok(x) => if std.f64.is_finite(x) { .Some(x) } else { .None },
+        .Err(_) => .None,
+    }
+}
+
+/// 1 이상의 정수만 받는다(페이지 번호 등). 실패(형식 오류·범위 초과)는 모두 `.None`.
+pub fn parse_positive_int(token: str) -> Option<u64> {
+    let t = token.trim()
+    if t.is_empty() || t.starts_with("+") {
+        return .None
+    }
+    let n: u64 = try {
+        std.num.parse_u64(t)?
+    } catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow {} => return .None,
+    }
+    if n >= 1 { .Some(n) } else { .None }
+}
+
+/// 표시용 소수점 6자리 반올림(측정값 여유 계산의 부동소수 찌꺼기 제거).
+pub fn round6(x: f64) -> f64 {
+    let scaled = x * 1_000_000.0
+    let neg = scaled < 0.0
+    let a = if neg { 0.0 - scaled } else { scaled }
+    let r = (a + 0.5).to_i64().to_f64() / 1_000_000.0
+    if neg { 0.0 - r } else { r }
+}

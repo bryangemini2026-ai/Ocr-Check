@@ -1,0 +1,49 @@
+namespace metromark_validator
+
+test "property(tape): 정상 범위 공칭값과 대칭 공차에는 ERROR가 없다" (seed: u64, mut t: std.Tape) {
+    // 0.001 단위 정수로 뽑아 부동소수 오차 없이 경계를 만든다
+    let nm = t.uint_span(1000, 500000)
+    let pm = t.uint_span(0, nm)
+    let d = base_dim()
+    d.kind = "Diameter"
+    d.nominal = .Some(nm.to_f64() / 1000.0)
+    d.tol_lower = .Some(0.0 - pm.to_f64() / 1000.0)
+    d.tol_upper = .Some(pm.to_f64() / 1000.0)
+    d.tolerance_text = ""
+    let issues = validate_one(d)
+    assert count_severity(issues, Severity.Error) == 0
+}
+
+test "property(tape): tol-reversed는 하한이 상한보다 클 때만 나온다" (seed: u64, mut t: std.Tape) {
+    let a = t.int_span(-500, 500)
+    let b = t.int_span(-500, 500)
+    let lo = a.to_f64() / 100.0
+    let hi = b.to_f64() / 100.0
+    let d = base_dim()
+    d.nominal = .Some(1000.0)
+    d.tol_lower = .Some(lo)
+    d.tol_upper = .Some(hi)
+    d.tolerance_text = ""
+    let issues = validate_one(d)
+    assert has_code(issues, "tol-reversed") == (lo > hi)
+    if lo > hi {
+        assert count_code(issues, "tol-reversed") == 1
+    }
+}
+
+test "verify.property: 공차 범위 안 측정값은 NG가 아니고 밖은 NG" {
+    verify.property(seed: 494, trials: 200) { mut t =>
+        // base_dim(): 공칭 50, 공차 ±0.03 → 허용 [49.97, 50.03]
+        let milli = t.uint_span(49900, 50100)
+        let x = milli.to_f64() / 1000.0
+        let d = base_dim()
+        let items: Vec<Dimension> = Vec.new<Dimension>()
+        items.push(d)
+        let text: str = "페이지,번호,측정값\n1,1,${x}\n"
+        let mp = parse_measurements(text)
+        let issues: Vec<Issue> = Vec.new<Issue>()
+        apply_measurements(items, mp.rows, mut issues)
+        let expected_ng = x < 49.97 || x > 50.03
+        has_code(issues, "measured-ng") == expected_ng
+    }
+}

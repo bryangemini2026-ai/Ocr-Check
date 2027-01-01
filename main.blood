@@ -1,0 +1,87 @@
+namespace metromark_validator
+
+pub const VERSION: str = "0.1.0"
+
+pub fn usage() -> str {
+    """
+metromark_validator — Fast-OCR(MetroMark AI) results.json / results.csv 검증기
+
+사용법:
+  metromark_validator <FILE> [--measurements <CSV>] [--strict]
+  metromark_validator --help
+  metromark_validator --version
+
+옵션:
+  --measurements, -m <CSV>  측정값(페이지,번호,측정값) CSV를 results.json 항목에 연결해
+                            공차 이탈(NG, ERROR)과 경계 근접(WARN)을 판정
+  --strict                  WARN이 하나라도 있으면 종료 코드 1
+  -h, --help                이 도움말
+  --version                 버전 출력
+
+종료 코드:
+  0  검증 통과 (ERROR 없음, --strict면 WARN도 없음)
+  1  검증 오류 발견 (ERROR 1건 이상, 또는 --strict에서 WARN 존재)
+  2  사용법 오류 또는 파일을 읽을 수 없음
+"""
+}
+
+/// 표준출력으로 보내고, 쓰기 실패는 표준오류에만 남긴다(종료 코드는 검증 결과로 정한다).
+fn emit(text: str) needs { std.sys.Stdio } {
+    match try std.sys.Stdio.write_out(text) {
+        .Ok(_) => {}
+        .Err(_) => std.sys.Stdio.eprintln("출력 쓰기 실패"),
+    }
+}
+
+fn fail_usage(msg: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("오류: ${msg}")
+    std.sys.Stdio.eprintln("사용법: metromark_validator <FILE> [--measurements <CSV>] [--strict]  (--help 참고)")
+    2u8
+}
+
+/// 명령줄 인수(프로그램 이름 제외)를 해석한다. `--help`/`--version`은 그 자리에서 끝낸다.
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let argv = std.os.args()
+    let file: str = ""
+    let measure_path: str = ""
+    let strict: bool = false
+    let i: u64 = 0
+    while i < argv.len() {
+        let a = argv[i]
+        if a == "--help" || a == "-h" {
+            emit(usage())
+            return 0u8
+        } else if a == "--version" {
+            emit("metromark_validator ${VERSION}\n")
+            return 0u8
+        } else if a == "--strict" {
+            strict = true
+        } else if a == "--measurements" || a == "--measure" || a == "-m" {
+            i += 1
+            if i >= argv.len() {
+                return fail_usage("${a} 뒤에 측정값 CSV 경로가 필요함")
+            }
+            measure_path = argv[i].clone()
+        } else if a.starts_with("-") && a.len() > 1 {
+            return fail_usage("알 수 없는 옵션 '${a}'")
+        } else if file.is_empty() {
+            file = a.clone()
+        } else {
+            return fail_usage("입력 파일은 하나만 지정할 수 있음(추가: '${a}')")
+        }
+        i += 1
+    }
+    if file.is_empty() {
+        return fail_usage("검사할 results.json 또는 results.csv 경로가 없음")
+    }
+
+    let report: Report = match run(file, measure_path) {
+        .Ok(r) => r,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("오류: ${e.message}")
+            return 2u8
+        }
+    }
+    emit(report.render())
+    exit_code(report, strict)
+}

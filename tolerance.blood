@@ -1,0 +1,80 @@
+namespace metromark_validator
+
+/// `results.csv`의 `공차` 열 표기를 뜻으로 옮긴 결과.
+/// 표기 형식은 fastocr-render `export.blood`의 `format_tolerance`를 따른다:
+///   `±0.03`                    대칭 공차 (lower = -0.03, upper = +0.03)
+///   `+0.05/0`, `-0.02/-0.05`   상한/하한 (첫 값이 upper, 둘째가 lower)
+///   `±0.2 (일반공차)`           일반공차 적용값 (applied_tolerance_plus_minus)
+///   (빈 값)                    공차 없음
+pub enum TolSpec {
+    Empty,
+    Symmetric { pm: f64 }
+    General { pm: f64 }
+    Limits { lower: f64, upper: f64 }
+    Bad { reason: str }
+}
+
+const GENERAL_MARK: str = "(일반공차)"
+
+/// 부호가 명시된 십진수(`+0.05`, `-0.02`, `0`)만 받는다.
+pub fn parse_signed_limit(token: str) -> Option<f64> {
+    let t = token.trim()
+    if t.is_empty() {
+        return .None
+    }
+    if t != "0" && !t.starts_with("+") && !t.starts_with("-") {
+        return .None
+    }
+    let parsed: Result<f64, std.Malformed> = try std.num.parse_f64(t)
+    match parsed {
+        .Ok(x) => if std.f64.is_finite(x) { .Some(x) } else { .None },
+        .Err(_) => .None,
+    }
+}
+
+/// 괄호 없는 숫자 토큰(공차 크기). 유한하고 0 이상이어야 한다.
+pub fn parse_magnitude(token: str) -> Option<f64> {
+    let t = token.trim()
+    if t.is_empty() || t.starts_with("+") || t.starts_with("-") {
+        return .None
+    }
+    let parsed: Result<f64, std.Malformed> = try std.num.parse_f64(t)
+    match parsed {
+        .Ok(x) => if std.f64.is_finite(x) && x >= 0.0 { .Some(x) } else { .None },
+        .Err(_) => .None,
+    }
+}
+
+pub fn parse_tolerance_text(raw: str) -> TolSpec {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .Empty
+    }
+    if s.starts_with("±") {
+        let rest = s[2..].trim()
+        if rest.ends_with(GENERAL_MARK) {
+            let num_text = rest[..rest.len() - GENERAL_MARK.len()].trim()
+            match parse_magnitude(num_text) {
+                .Some(pm) => .General { pm },
+                .None => .Bad { reason: "일반공차 표기의 값을 읽을 수 없음" },
+            }
+        } else {
+            match parse_magnitude(rest) {
+                .Some(pm) => .Symmetric { pm },
+                .None => .Bad { reason: "± 뒤의 값을 읽을 수 없음(음수·문자·빈 값)" },
+            }
+        }
+    } else if s.contains("/") {
+        let parts: Vec<str> = s.split("/")
+        if parts.len() != 2 {
+            return .Bad { reason: "상한/하한은 '/'로 두 값만 적어야 함" }
+        }
+        let upper_opt = parse_signed_limit(parts[0])
+        let lower_opt = parse_signed_limit(parts[1])
+        let .Some(upper) = upper_opt else { return .Bad { reason: "상한(첫 값)에 부호가 없거나 숫자가 아님" } }
+        let .Some(lower) = lower_opt else { return .Bad { reason: "하한(둘째 값)에 부호가 없거나 숫자가 아님" } }
+        .Limits { lower, upper }
+    } else {
+        .Bad { reason: "공차 표기가 ±값, 상한/하한, ±값 (일반공차) 중 어느 것도 아님" }
+    }
+}

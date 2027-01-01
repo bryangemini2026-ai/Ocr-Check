@@ -1,0 +1,81 @@
+namespace metromark_validator
+
+/// 테스트가 쓰는 정상 치수 1건(Length 50±0.03, Auto).
+pub fn base_dim() -> Dimension {
+    Dimension {
+        page: 1,
+        id: 1,
+        line: 0,
+        raw_text: "50±0.03",
+        kind: "Length",
+        nominal: .Some(50.0),
+        tol_lower: .Some(0.0 - 0.03),
+        tol_upper: .Some(0.03),
+        tol_general: false,
+        tolerance_text: "±0.03",
+        applied_pm: .None,
+        det_confidence: .Some(0.94),
+        rec_confidence: .Some(0.89),
+        status: "Auto",
+        matched_by: "ToleranceRule",
+        manual_override: false,
+        review_reasons: 0,
+        unknown_reasons: "",
+        polygon_points: 4,
+        thread_pitch: .None,
+        chamfer_angle: .None,
+        source_json: true,
+    }
+}
+
+pub fn validate_one(d: Dimension) -> Vec<Issue> {
+    let items: Vec<Dimension> = Vec.new<Dimension>()
+    items.push(d.clone())
+    validate(items)
+}
+
+/// Option<f64> 값 비교(패턴에는 실수 리터럴을 쓸 수 없다).
+pub fn opt_is(o: Option<f64>, want: f64) -> bool {
+    match o {
+        .Some(x) => x == want,
+        .None => false,
+    }
+}
+
+pub fn has_code(issues: Vec<Issue>, code: str) -> bool {
+    for i in issues {
+        if i.code == code {
+            return true
+        }
+    }
+    false
+}
+
+pub fn count_code(issues: Vec<Issue>, code: str) -> u64 {
+    let n: u64 = 0
+    for i in issues {
+        if i.code == code {
+            n += 1
+        }
+    }
+    n
+}
+
+pub fn count_severity(issues: Vec<Issue>, sev: Severity) -> u64 {
+    let n: u64 = 0
+    for i in issues {
+        if i.severity == sev {
+            n += 1
+        }
+    }
+    n
+}
+
+/// 작은 results.json 한 부: Length 1건(정상) + GdtFrame 1건(NeedsReview).
+pub fn mini_json(extra_item_fields: str) -> str {
+    let s: str = "{\"schema_version\":1,\"notice\":\"참고용\",\"source_file\":\"t.tif\",\"rules_file\":\"r.yaml\",\"pages\":[{\"page\":1,\"width_px\":100,\"height_px\":80,\"dpi\":null,\"image_file\":null,\"items\":["
+    s.push("{\"id\":1,\"page\":1,\"polygon\":[{\"x\":1,\"y\":2},{\"x\":3,\"y\":4},{\"x\":5,\"y\":6},{\"x\":7,\"y\":8}],\"raw_text\":\"50±0.03\",\"kind\":\"Length\",\"nominal\":50.0,\"tolerance\":{\"lower\":-0.03,\"upper\":0.03},\"thread_pitch\":null,\"chamfer_angle_deg\":null,\"detection_confidence\":0.94,\"recognition_confidence\":0.89,\"auto_gauge\":\"M.M\",\"gauge\":\"M.M\",\"matched_by\":\"ToleranceRule\",\"applied_tolerance_plus_minus\":0.03,\"status\":\"Auto\",\"review_reasons\":[],\"manual_override\":false,\"inspector_note\":null$extra_item_fields},")
+    s.push("{\"id\":2,\"page\":1,\"polygon\":[],\"raw_text\":null,\"kind\":\"GdtFrame\",\"nominal\":null,\"tolerance\":null,\"thread_pitch\":null,\"chamfer_angle_deg\":null,\"detection_confidence\":null,\"recognition_confidence\":null,\"auto_gauge\":null,\"gauge\":null,\"matched_by\":\"Unmatched\",\"applied_tolerance_plus_minus\":null,\"status\":\"NeedsReview\",\"review_reasons\":[\"RuleRequiresReview\"],\"manual_override\":false,\"inspector_note\":null}")
+    s.push("]}]}")
+    s
+}

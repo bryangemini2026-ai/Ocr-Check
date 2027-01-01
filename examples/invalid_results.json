@@ -1,0 +1,559 @@
+{
+  "schema_version": 1,
+  "notice": "자동 판정은 참고용이며 최종 확정은 검사 담당자 승인이 필요합니다.",
+  "source_file": "drawing/plate-02.tif",
+  "rules_file": "config/gauge_rules.yaml",
+  "pages": [
+    {
+      "page": 1,
+      "width_px": 2400,
+      "height_px": 1600,
+      "dpi": [
+        300.0,
+        300.0
+      ],
+      "image_file": "page-0001.png",
+      "items": [
+        {
+          "id": 1,
+          "page": 1,
+          "polygon": [
+            {
+              "x": 20.0,
+              "y": 30.0
+            },
+            {
+              "x": 180.0,
+              "y": 30.0
+            },
+            {
+              "x": 180.0,
+              "y": 72.0
+            },
+            {
+              "x": 20.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": "50±0.03",
+          "kind": "Length",
+          "nominal": 50.0,
+          "tolerance": {
+            "lower": 0.05,
+            "upper": -0.02
+          },
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.9,
+          "recognition_confidence": 0.9,
+          "auto_gauge": "M.M",
+          "gauge": "M.M",
+          "matched_by": "ToleranceRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 2,
+          "page": 1,
+          "polygon": [
+            {
+              "x": 20.0,
+              "y": 30.0
+            },
+            {
+              "x": 180.0,
+              "y": 30.0
+            },
+            {
+              "x": 180.0,
+              "y": 72.0
+            },
+            {
+              "x": 20.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": null,
+          "kind": "Diameter",
+          "nominal": null,
+          "tolerance": null,
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": null,
+          "recognition_confidence": null,
+          "auto_gauge": null,
+          "gauge": null,
+          "matched_by": "KindRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 3,
+          "page": 1,
+          "polygon": [
+            {
+              "x": 220.0,
+              "y": 30.0
+            },
+            {
+              "x": 360.0,
+              "y": 30.0
+            },
+            {
+              "x": 360.0,
+              "y": 72.0
+            },
+            {
+              "x": 220.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": "-12.5",
+          "kind": "Length",
+          "nominal": -12.5,
+          "tolerance": null,
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.95,
+          "recognition_confidence": 0.93,
+          "auto_gauge": "줄자",
+          "gauge": "줄자",
+          "matched_by": "LargeGeneralTolerance",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 3,
+          "page": 1,
+          "polygon": [
+            {
+              "x": 420.0,
+              "y": 30.0
+            },
+            {
+              "x": 560.0,
+              "y": 30.0
+            },
+            {
+              "x": 560.0,
+              "y": 72.0
+            },
+            {
+              "x": 420.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": "R6",
+          "kind": "Radius",
+          "nominal": 6.0,
+          "tolerance": null,
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.96,
+          "recognition_confidence": 0.95,
+          "auto_gauge": "R.G",
+          "gauge": "R.G",
+          "matched_by": "KindRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 5,
+          "page": 1,
+          "polygon": [
+            {
+              "x": 620.0,
+              "y": 30.0
+            },
+            {
+              "x": 760.0,
+              "y": 30.0
+            },
+            {
+              "x": 760.0,
+              "y": 72.0
+            },
+            {
+              "x": 620.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": "12",
+          "kind": "Bogus",
+          "nominal": 12.0,
+          "tolerance": null,
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.9,
+          "recognition_confidence": 0.9,
+          "auto_gauge": null,
+          "gauge": null,
+          "matched_by": "Magic",
+          "applied_tolerance_plus_minus": null,
+          "status": "Approved",
+          "review_reasons": [
+            "WeirdReason",
+            {
+              "Parse": "StrangeThing"
+            }
+          ],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 6,
+          "page": 1,
+          "polygon": [
+            {
+              "x": 800.0,
+              "y": 30.0
+            },
+            {
+              "x": 940.0,
+              "y": 30.0
+            },
+            {
+              "x": 940.0,
+              "y": 72.0
+            },
+            {
+              "x": 800.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": "400°",
+          "kind": "Angle",
+          "nominal": 400.0,
+          "tolerance": null,
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 1.5,
+          "recognition_confidence": 0.2,
+          "auto_gauge": "3차원",
+          "gauge": "3차원",
+          "matched_by": "KindRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        }
+      ]
+    },
+    {
+      "page": 2,
+      "width_px": 2400,
+      "height_px": 1600,
+      "dpi": [
+        0.0,
+        300.0
+      ],
+      "image_file": "page-0002.png",
+      "items": [
+        {
+          "id": 1,
+          "page": 2,
+          "polygon": [
+            {
+              "x": 20.0,
+              "y": 30.0
+            },
+            {
+              "x": 180.0,
+              "y": 30.0
+            },
+            {
+              "x": 180.0,
+              "y": 72.0
+            },
+            {
+              "x": 20.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": "20",
+          "kind": "Length",
+          "nominal": 20.0,
+          "tolerance": {
+            "lower": -30.0,
+            "upper": -5.0
+          },
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.93,
+          "recognition_confidence": 0.9,
+          "auto_gauge": "M.M",
+          "gauge": "M.M",
+          "matched_by": "ToleranceRule",
+          "applied_tolerance_plus_minus": -0.02,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 2,
+          "page": 2,
+          "polygon": [
+            {
+              "x": 220.0,
+              "y": 30.0
+            },
+            {
+              "x": 360.0,
+              "y": 30.0
+            },
+            {
+              "x": 360.0,
+              "y": 72.0
+            },
+            {
+              "x": 220.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": "12.5±0",
+          "kind": "Length",
+          "nominal": 12.5,
+          "tolerance": {
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.71,
+          "recognition_confidence": 0.92,
+          "auto_gauge": "M.M",
+          "gauge": "M.M",
+          "matched_by": "ToleranceRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 3,
+          "page": 2,
+          "polygon": [],
+          "raw_text": "M10x0",
+          "kind": "Thread",
+          "nominal": 10.0,
+          "tolerance": null,
+          "thread_pitch": 0.0,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.9,
+          "recognition_confidence": 0.9,
+          "auto_gauge": "3차원",
+          "gauge": "3차원",
+          "matched_by": "KindRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 4,
+          "page": 2,
+          "polygon": [
+            {
+              "x": 420.0,
+              "y": 30.0
+            },
+            {
+              "x": 560.0,
+              "y": 30.0
+            },
+            {
+              "x": 560.0,
+              "y": 72.0
+            },
+            {
+              "x": 420.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": "C2",
+          "kind": "Chamfer",
+          "nominal": 2.0,
+          "tolerance": null,
+          "thread_pitch": null,
+          "chamfer_angle_deg": 95.0,
+          "detection_confidence": 0.9,
+          "recognition_confidence": 0.9,
+          "auto_gauge": "C.G",
+          "gauge": "C.G",
+          "matched_by": "KindRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 5,
+          "page": 2,
+          "polygon": [
+            {
+              "x": 620.0,
+              "y": 30.0
+            },
+            {
+              "x": 760.0,
+              "y": 30.0
+            },
+            {
+              "x": 760.0,
+              "y": 72.0
+            },
+            {
+              "x": 620.0,
+              "y": 72.0
+            }
+          ],
+          "raw_text": "R5",
+          "kind": "Radius",
+          "nominal": 5.0,
+          "tolerance": null,
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.9,
+          "recognition_confidence": null,
+          "auto_gauge": "R.G",
+          "gauge": "R.G",
+          "matched_by": "KindRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 6,
+          "page": 2,
+          "polygon": [],
+          "raw_text": "기준 A 전면 투영 공차",
+          "kind": "Unknown",
+          "nominal": null,
+          "tolerance": {
+            "lower": -0.05,
+            "upper": -0.02
+          },
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": null,
+          "recognition_confidence": null,
+          "auto_gauge": null,
+          "gauge": null,
+          "matched_by": "Unmatched",
+          "applied_tolerance_plus_minus": null,
+          "status": "NeedsReview",
+          "review_reasons": [
+            {
+              "Parse": "LowDetectionConfidence"
+            }
+          ],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 7,
+          "page": 3,
+          "polygon": [
+            {
+              "x": 20.0,
+              "y": 200.0
+            },
+            {
+              "x": 160.0,
+              "y": 200.0
+            },
+            {
+              "x": 160.0,
+              "y": 240.0
+            },
+            {
+              "x": 20.0,
+              "y": 240.0
+            }
+          ],
+          "raw_text": "8",
+          "kind": "Length",
+          "nominal": 8.0,
+          "tolerance": null,
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.9,
+          "recognition_confidence": 0.9,
+          "auto_gauge": "M.M",
+          "gauge": "M.M",
+          "matched_by": "KindRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        },
+        {
+          "id": 8,
+          "page": 2,
+          "polygon": [
+            {
+              "x": 220.0,
+              "y": 200.0
+            },
+            {
+              "x": 360.0,
+              "y": 200.0
+            },
+            {
+              "x": 360.0,
+              "y": 240.0
+            },
+            {
+              "x": 220.0,
+              "y": 240.0
+            }
+          ],
+          "raw_text": "   ",
+          "kind": "Length",
+          "nominal": 8.0,
+          "tolerance": null,
+          "thread_pitch": null,
+          "chamfer_angle_deg": null,
+          "detection_confidence": 0.9,
+          "recognition_confidence": 0.9,
+          "auto_gauge": "M.M",
+          "gauge": "M.M",
+          "matched_by": "KindRule",
+          "applied_tolerance_plus_minus": null,
+          "status": "Auto",
+          "review_reasons": [],
+          "manual_override": false,
+          "inspector_note": null
+        }
+      ]
+    },
+    {
+      "page": 3,
+      "width_px": 2400,
+      "height_px": 1600,
+      "dpi": null,
+      "image_file": "page-0003.png",
+      "items": []
+    }
+  ]
+}

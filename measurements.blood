@@ -1,0 +1,176 @@
+namespace metromark_validator
+
+/// 선택 입력인 측정값 파일의 머리글. Fast-OCR이 내보내는 파일이 아니라,
+/// 검사 담당자가 기록한 실측값을 `results.json`의 항목(page, id)에 연결하기 위한 보조 형식이다.
+pub const MEASURE_HEADERS: [str; 3] = ["페이지", "번호", "측정값"]
+
+@derive(Copy)
+pub struct Measurement {
+    pub page: u64
+    pub id: u64
+    pub value: f64
+    pub line: u64
+}
+
+pub struct MeasurementParse {
+    pub rows: Vec<Measurement>
+    pub issues: Vec<Issue>
+}
+
+pub fn MeasurementParse.new() -> MeasurementParse {
+    MeasurementParse { rows: Vec.new<Measurement>(), issues: Vec.new<Issue>() }
+}
+
+/// 측정값 CSV(`페이지,번호,측정값`)를 읽는다. 형식이 틀린 행은 문제로 기록하고 건너뛴다.
+pub fn parse_measurements(text: str) -> MeasurementParse {
+    let out = MeasurementParse.new()
+    let data: Vec<u8> = std.bytes.of_str(text)
+    let attempt: Result<(), csv.Error> = try scan_measurements(data, mut out)
+    match attempt {
+        .Ok(_) => out,
+        .Err(err) => {
+            out.issues.push(Issue.error("measure-syntax", "document", "측정값 CSV 구문 오류: ${err}"))
+            out
+        }
+    }
+}
+
+fn scan_measurements(data: [u8], mut out: MeasurementParse) -> () fails { csv.Error } {
+    let opts = csv.Options.rfc4180()
+    let start = csv.bom_len(data)
+    let cur = csv.Cursor.new(start, 1)
+    let rec = csv.OwnedRecord.new()
+    let line: u64 = 1
+    let header_done: bool = false
+    while cur.next_record(data, opts, mut rec)? is .Some(row) {
+        let rec_line = line
+        line = row.line
+        let at = "measure line ${rec_line}"
+        if !header_done {
+            header_done = true
+            if !measure_header_ok(rec) {
+                out.issues.push(Issue.error(
+                    "measure-header",
+                    at,
+                    "측정값 CSV 머리글이 '페이지,번호,측정값'이 아님",
+                ))
+                return
+            }
+            continue
+        }
+        if rec.len() != 3 {
+            out.issues.push(Issue.error("measure-columns", at, "열 개수 ${rec.len()}개, 기대값 3개(페이지,번호,측정값)"))
+            continue
+        }
+        let page_opt: Option<u64> = .None
+        let id_opt: Option<u64> = .None
+        let value_opt: Option<f64> = .None
+        if decode_field(rec, 0) is .Some(s) { page_opt = parse_positive_int(s) }
+        if decode_field(rec, 1) is .Some(s) { id_opt = parse_positive_int(s) }
+        if decode_field(rec, 2) is .Some(s) { value_opt = parse_finite_number(s) }
+        let page_missing = page_opt is .None
+        let id_missing = id_opt is .None
+        let value_missing = value_opt is .None
+        if page_missing || id_missing || value_missing {
+            out.issues.push(Issue.error("measure-row", at, "측정값 행 — 페이지·번호는 1 이상의 정수, 측정값은 유한한 숫자여야 함"))
+            continue
+        }
+        let .Some(page) = page_opt else { continue }
+        let .Some(id) = id_opt else { continue }
+        let .Some(value) = value_opt else { continue }
+        out.rows.push(Measurement { page, id, value, line: rec_line })
+    }
+    if !header_done {
+        out.issues.push(Issue.error("measure-empty", "document", "측정값 파일이 비어 있음(머리글 없음)"))
+    }
+}
+
+fn measure_header_ok(rec: csv.OwnedRecord) -> bool {
+    if rec.len() != 3 {
+        return false
+    }
+    for i in 0..3 {
+        match decode_field(rec, i) {
+            .Some(s) => if s.trim() != MEASURE_HEADERS[i] { return false },
+            .None => return false,
+        }
+    }
+    true
+}
+
+/// 측정값을 결과 항목의 공차와 대조한다: 범위 밖은 ERROR(NG), 경계 10% 이내는 WARN.
+pub fn apply_measurements(items: Vec<Dimension>, rows: Vec<Measurement>, mut issues: Vec<Issue>) {
+    let seen: Map<str, bool> = Map.new<str, bool>()
+    for m in rows {
+        let at = "measure line ${m.line} (page ${m.page} / id ${m.id})"
+        let key: str = "${m.page}:${m.id}"
+        if seen.contains(key) {
+            issues.push(Issue.error("dup-measurement", at, "같은 항목(page ${m.page} / id ${m.id})의 측정값이 두 번 이상 있음"))
+            continue
+        }
+        seen.insert(move key, true)
+        let found = false
+        for d in items {
+            if d.page == m.page && d.id == m.id {
+                found = true
+                judge_measurement(d, m, at, mut issues)
+            }
+        }
+        if !found {
+            issues.push(Issue.error("unknown-item", at, "측정값이 가리키는 항목(page ${m.page} / id ${m.id}) — 결과에 없음"))
+        }
+    }
+}
+
+fn judge_measurement(d: Dimension, m: Measurement, at: str, mut issues: Vec<Issue>) {
+    let nominal_opt = d.nominal
+    let lower_opt: Option<f64> = .None
+    let upper_opt: Option<f64> = .None
+    match (d.tol_lower, d.tol_upper) {
+        (.Some(lo), .Some(hi)) => {
+            if nominal_opt is .Some(n) {
+                lower_opt = .Some(n + lo)
+                upper_opt = .Some(n + hi)
+            }
+        }
+        _ => {
+            if d.applied_pm is .Some(pm) && nominal_opt is .Some(n) {
+                lower_opt = .Some(n - pm)
+                upper_opt = .Some(n + pm)
+            }
+        }
+    }
+    let nominal_missing = nominal_opt is .None
+    let bounds_missing = lower_opt is .None || upper_opt is .None
+    if nominal_missing {
+        issues.push(Issue.warn("measure-no-nominal", at, "공칭값이 없어 측정값 ${m.value} 판정 불가"))
+        return
+    }
+    if bounds_missing {
+        issues.push(Issue.warn("measure-no-tolerance", at, "공차 정보가 없어 측정값 ${m.value} 판정 불가"))
+        return
+    }
+    let .Some(lo) = lower_opt else { return }
+    let .Some(hi) = upper_opt else { return }
+    let eps: f64 = 1e-9
+    if m.value < lo - eps || m.value > hi + eps {
+        issues.push(Issue.error(
+            "measured-ng",
+            at,
+            "측정값 ${m.value} — 공차 범위 [${lo}, ${hi}] 밖 (NG)",
+        ))
+        return
+    }
+    let width = hi - lo
+    if width > 0.0 {
+        let margin = round6(std.f64.min(m.value - lo, hi - m.value))
+        let band = width * 0.1
+        if margin <= band {
+            issues.push(Issue.warn(
+                "measured-near-limit",
+                at,
+                "측정값 ${m.value} — 공차 경계에 근접, 범위 [${lo}, ${hi}], 여유 ${margin}",
+            ))
+        }
+    }
+}

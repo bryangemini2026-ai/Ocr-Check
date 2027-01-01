@@ -1,0 +1,31 @@
+namespace metromark_validator
+
+test "numeric: 유한한 숫자만 받는다" {
+    assert parse_finite_number("50") is .Some(_)
+    assert opt_is(parse_finite_number(" -0.03 "), -0.03)
+    assert opt_is(parse_finite_number("+0.05"), 0.05)
+    assert opt_is(parse_finite_number("1e-3"), 0.001)
+    assert parse_finite_number("NaN") is .None
+    assert parse_finite_number("inf") is .None
+    assert parse_finite_number("-infinity") is .None
+    assert parse_finite_number("12mm") is .None
+    assert parse_finite_number("") is .None
+    assert parse_finite_number("1,5") is .None
+}
+
+test "numeric: 1 이상의 정수만 받는다" {
+    assert (parse_positive_int("1") ?? 0) == 1
+    assert (parse_positive_int(" 42 ") ?? 0) == 42
+    assert parse_positive_int("0") is .None
+    assert parse_positive_int("-3") is .None
+    assert parse_positive_int("+3") is .None
+    assert parse_positive_int("1.5") is .None
+    assert parse_positive_int("x") is .None
+    assert parse_positive_int("99999999999999999999999") is .None
+}
+
+test "numeric: round6가 표시용 찌꺼기를 지운다" {
+    assert round6(0.0010000000000012221) == 0.001
+    assert round6(0.0) == 0.0
+    assert round6(-0.0000004) == 0.0
+}

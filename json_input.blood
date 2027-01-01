@@ -1,0 +1,217 @@
+namespace metromark_validator
+
+/// fastocr-render `AnnotationItem`의 JSON 모양. 필드 이름과 타입은
+/// crates/fastocr-render/src/lib.rs(v1.0.1)의 serde 직렬화를 그대로 따른다.
+@derive(std.Json, Copy)
+pub struct JsonPoint {
+    pub x: f64
+    pub y: f64
+}
+
+@derive(std.Json, Copy)
+pub struct JsonTolerance {
+    pub lower: f64
+    pub upper: f64
+}
+
+@derive(std.Json)
+pub struct JsonItem {
+    pub id: u64
+    pub page: u64
+    pub polygon: Vec<JsonPoint>,
+    pub raw_text: Option<str>,
+    pub kind: str,
+    pub nominal: Option<f64>,
+    pub tolerance: Option<JsonTolerance>,
+    pub thread_pitch: Option<f64>,
+    pub chamfer_angle_deg: Option<f64>,
+    pub detection_confidence: Option<f64>,
+    pub recognition_confidence: Option<f64>,
+    pub auto_gauge: Option<str>,
+    pub gauge: Option<str>,
+    pub matched_by: str,
+    pub applied_tolerance_plus_minus: Option<f64>,
+    pub status: str,
+    pub review_reasons: Vec<std.json.Value>,
+    pub manual_override: bool,
+    pub inspector_note: Option<str>,
+}
+
+@derive(std.Json)
+pub struct JsonPage {
+    pub page: u64
+    pub width_px: u64,
+    pub height_px: u64,
+    pub dpi: Option<Vec<f64>>,
+    pub image_file: Option<str>,
+    pub items: Vec<JsonItem>,
+}
+
+@derive(std.Json)
+pub struct JsonDoc {
+    pub schema_version: u64,
+    pub notice: Option<str>,
+    pub source_file: Option<str>,
+    pub rules_file: Option<str>,
+    pub pages: Vec<JsonPage>,
+}
+
+/// `review_reasons`의 한 원소를 표시 이름으로 바꾼다.
+/// Fast-OCR(serde 기본 표현)에서 단위 변형은 문자열(`"LowDetectionConfidence"`),
+/// `DecisionReason::Parse(ReviewReason)`은 `{"Parse":"LowDetectionConfidence"}` 객체다.
+pub fn reason_label(v: std.json.Value) -> Option<str> {
+    match v {
+        .Str { value } => .Some(value.clone()),
+        .Object { keys, values } => {
+            if keys.len() == 1 && values.len() == 1 && keys[0] == "Parse" {
+                match values[0] {
+                    .Str { value } => .Some(value.clone()),
+                    _ => .None,
+                }
+            } else {
+                .None
+            }
+        }
+        _ => .None,
+    }
+}
+
+/// `results.json` 텍스트를 읽어 정규화된 항목과 구조 문제를 돌려준다.
+pub fn parse_results_json(text: str, source_file: str) -> Parsed {
+    let parsed = Parsed.new("JSON", source_file)
+    let decoded: Result<JsonDoc, std.json.Bad> = try std.json.decode<JsonDoc>(text)
+    match decoded {
+        .Err(bad) => {
+            parsed.add_issue(Issue.error("json-syntax", "document", bad.format_in(text)))
+        }
+        .Ok(doc) => {
+            fill_from_doc(mut parsed, doc)
+        }
+    }
+    parsed
+}
+
+fn fill_from_doc(mut parsed: Parsed, doc: JsonDoc) {
+    if doc.schema_version != SCHEMA_VERSION {
+        parsed.add_issue(Issue.error(
+            "schema-version",
+            "document",
+            "schema_version ${doc.schema_version}은(는) 지원하지 않음; 기대값 ${SCHEMA_VERSION} (fastocr-render v1.0.1)",
+        ))
+        return
+    }
+    parsed.rules_file = doc.rules_file.clone() ?? ""
+    parsed.pages = doc.pages.len()
+    if parsed.pages == 0 {
+        parsed.add_issue(Issue.error("no-pages", "document", "pages 배열이 비어 있음"))
+        return
+    }
+    let seen_pages: Map<u64, bool> = Map.new<u64, bool>()
+    for pg in doc.pages {
+        check_page(mut parsed, pg, mut seen_pages)
+    }
+}
+
+fn check_page(mut parsed: Parsed, pg: JsonPage, mut seen_pages: Map<u64, bool>) {
+    let at_page = "page ${pg.page}"
+    if pg.page == 0 {
+        parsed.add_issue(Issue.error("page-number", "document", "페이지 번호 0은(는) 유효하지 않음 (1부터 시작)"))
+    } else if seen_pages.contains(pg.page) {
+        parsed.add_issue(Issue.error("dup-page", at_page, "같은 페이지 번호가 pages 배열에 두 번 나옴"))
+    } else {
+        seen_pages.insert(pg.page, true)
+    }
+    if pg.width_px == 0 || pg.height_px == 0 {
+        parsed.add_issue(Issue.error(
+            "page-size",
+            at_page,
+            "페이지 크기가 0: width_px=${pg.width_px}, height_px=${pg.height_px}",
+        ))
+    }
+    if pg.dpi is .Some(dpi) {
+        if dpi.len() != 2 {
+            parsed.add_issue(Issue.warn("dpi-format", at_page, "dpi는 [x, y] 두 값이어야 함 (개수 ${dpi.len()})"))
+        } else if dpi[0] <= 0.0 || dpi[1] <= 0.0 {
+            parsed.add_issue(Issue.warn("dpi-range", at_page, "dpi 값이 0 이하: [${dpi[0]}, ${dpi[1]}]"))
+        }
+    }
+    if pg.items.len() == 0 {
+        parsed.add_issue(Issue.warn("empty-page", at_page, "페이지에 치수 항목이 없음"))
+    }
+    let seen_ids: Map<u64, bool> = Map.new<u64, bool>()
+    for it in pg.items {
+        check_item(mut parsed, pg.page, it, mut seen_ids)
+    }
+}
+
+fn check_item(mut parsed: Parsed, page: u64, it: JsonItem, mut seen_ids: Map<u64, bool>) {
+    let at = "page $page / id ${it.id}"
+    if it.page != page {
+        parsed.add_issue(Issue.error(
+            "page-mismatch",
+            at,
+            "항목의 page 필드(${it.page})가 속한 페이지(${page})와 다름",
+        ))
+    }
+    if it.id == 0 {
+        parsed.add_issue(Issue.error("id-range", at, "항목 id 0은(는) 유효하지 않음 (1부터 시작)"))
+    } else if seen_ids.contains(it.id) {
+        parsed.add_issue(Issue.error("dup-id", at, "같은 페이지에 id ${it.id}가 두 번 나옴"))
+    } else {
+        seen_ids.insert(it.id, true)
+    }
+
+    let reasons: u64 = 0
+    let unknown: str = ""
+    for rv in it.review_reasons {
+        reasons += 1
+        match reason_label(rv) {
+            .Some(label) => {
+                if !is_known_reason(label) {
+                    if !unknown.is_empty() {
+                        unknown.push(", ")
+                    }
+                    unknown.push(label)
+                }
+            }
+            .None => {
+                if !unknown.is_empty() {
+                    unknown.push(", ")
+                }
+                unknown.push("<알 수 없는 형식>")
+            }
+        }
+    }
+
+    let lower: Option<f64> = .None
+    let upper: Option<f64> = .None
+    if it.tolerance is .Some(t) {
+        lower = .Some(t.lower)
+        upper = .Some(t.upper)
+    }
+    let dim = Dimension {
+        page,
+        id: it.id,
+        line: 0,
+        raw_text: it.raw_text.clone() ?? "",
+        kind: it.kind.clone(),
+        nominal: it.nominal,
+        tol_lower: lower,
+        tol_upper: upper,
+        tol_general: false,
+        tolerance_text: "",
+        applied_pm: it.applied_tolerance_plus_minus,
+        det_confidence: it.detection_confidence,
+        rec_confidence: it.recognition_confidence,
+        status: it.status.clone(),
+        matched_by: it.matched_by.clone(),
+        manual_override: it.manual_override,
+        review_reasons: reasons,
+        unknown_reasons: unknown,
+        polygon_points: it.polygon.len(),
+        thread_pitch: it.thread_pitch,
+        chamfer_angle: it.chamfer_angle_deg,
+        source_json: true,
+    }
+    parsed.add_item(move dim)
+}
